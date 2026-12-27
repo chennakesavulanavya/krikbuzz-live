@@ -28,3 +28,11 @@ krikbuzz:
     email: ${ADMIN_EMAIL:}
     password: ${ADMIN_PASSWORD:}
     username: ${ADMIN_USERNAME:admin}
+  ws:
+    max-inbound-bytes: 1024           # larger client frames close the session with 1009
+    simulated-match-ids: demo         # reported as "simulated" in the hello message (Phase A; config-driven)
+    poll-interval-ms: 200             # dispatcher read interval (database is the source of truth)
+    page-size: 500                    # balls per database read (dispatcher and replay)
+    outbound-queue-capacity: 1000     # per-subscriber bounded queue; overflow closes only that subscriber (1013)
+    handoff-buffer-capacity: 1000     # per-subscriber bounded buffer of live balls held during replay
+    send-stall-timeout-ms: 5000       # blocking-send timeout and longest replay wait for a full queue
