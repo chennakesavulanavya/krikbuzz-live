@@ -12,6 +12,7 @@ import java.util.concurrent.*;
 final class WsTestClient implements WebSocket.Listener {
     final BlockingQueue<String> messages = new LinkedBlockingQueue<>();
     final CompletableFuture<Integer> closeCode = new CompletableFuture<>();
+    final CompletableFuture<String> closeReason = new CompletableFuture<>();
     private final StringBuilder partial = new StringBuilder();
     private WebSocket socket;
 
@@ -51,6 +52,7 @@ final class WsTestClient implements WebSocket.Listener {
         return null;
     }
     @Override public CompletionStage<?> onClose(WebSocket ws, int code, String reason) {
+        closeReason.complete(reason);
         closeCode.complete(code);
         return null;
     }

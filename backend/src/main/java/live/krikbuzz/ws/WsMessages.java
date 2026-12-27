@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 public class WsMessages {
     record BallMessage(String type, BallView ball) {}
     record LiveMessage(String type, long lastSeq) {}
+    record SinceAheadMessage(String type, String code, String message, boolean retry, int closeCode, long serverLastSeq) {}
 
     private final ObjectMapper json;
 
@@ -23,6 +24,12 @@ public class WsMessages {
 
     public String live(long lastSeq) {
         return write(new LiveMessage("live", lastSeq));
+    }
+
+    /** Phase C1 error frame; sent once, right before the connection is closed with 4409. */
+    public String sinceAhead(long serverLastSeq) {
+        return write(new SinceAheadMessage("error", SinceCheck.CLOSE_REASON_SINCE_AHEAD,
+                "since is ahead of the server's last sequence", false, SinceCheck.CLOSE_SINCE_AHEAD, serverLastSeq));
     }
 
     private String write(Object o) {

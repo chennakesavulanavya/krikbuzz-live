@@ -32,8 +32,12 @@ public class MatchSocketHandler extends TextWebSocketHandler {
     private final ObjectMapper json;
     private final WsProperties props;
     private final MatchHub hub;
+    private final BallFeedReader reader;
+    private final WsMessages messages;
 
-    public MatchSocketHandler(ObjectMapper json, WsProperties props, MatchHub hub) {
+    public MatchSocketHandler(ObjectMapper json, WsProperties props, MatchHub hub, BallFeedReader reader, WsMessages messages) {
+        this.reader = reader;
+        this.messages = messages;
         this.json = json;
         this.props = props;
         this.hub = hub;
@@ -48,16 +52,37 @@ public class MatchSocketHandler extends TextWebSocketHandler {
         Map<String, Object> a = session.getAttributes();
         String matchId = (String) a.get(MatchHandshakeInterceptor.ATTR_MATCH_ID);
         try {
-            Hello hello = new Hello("hello", matchId, (Long) a.get(MatchHandshakeInterceptor.ATTR_SINCE),
-                    (Long) a.get(MatchHandshakeInterceptor.ATTR_SERVER_LAST_SEQ),
-                    props.simulatedMatchIds().contains(matchId));
-            session.sendMessage(new TextMessage(json.writeValueAsString(hello)));   // before the writer exists: single sender
             long since = (Long) a.get(MatchHandshakeInterceptor.ATTR_SINCE);
+            // The confirmation read happens only if since exceeds what the handshake saw, and BEFORE hello, so hello
+            // carries the confirmed sequence. If it cannot be made we know nothing: close 1011, never since_ahead.
+            SinceCheck.Result check = SinceCheck.evaluate(since,
+                    (Long) a.get(MatchHandshakeInterceptor.ATTR_SERVER_LAST_SEQ), () -> reader.lastSeq(matchId));
+            if (check.outcome() == SinceCheck.Outcome.UNAVAILABLE) {
+                log.warn("Could not confirm the last sequence for session {}; closing", session.getId());
+                close(session, CloseStatus.SERVER_ERROR);
+                return;
+            }
+            Hello hello = new Hello("hello", matchId, since, check.serverLastSeq(), props.simulatedMatchIds().contains(matchId));
+            session.sendMessage(new TextMessage(json.writeValueAsString(hello)));   // before the writer exists: single sender
+            if (check.outcome() == SinceCheck.Outcome.AHEAD) {
+                rejectSinceAhead(session, check.serverLastSeq());                   // nothing is subscribed or created
+                return;
+            }
             a.put(ATTR_SUBSCRIBER, hub.subscribe(matchId, since, new SessionSink(session)));
         } catch (IOException | RuntimeException e) {   // JsonProcessingException is an IOException
             log.warn("Could not start session {}: {}", session.getId(), e.toString());
             close(session, CloseStatus.SERVER_ERROR);
         }
+    }
+
+    /** No subscriber exists, so this thread is the only sender: one best-effort error frame, then close 4409. */
+    private void rejectSinceAhead(WebSocketSession session, long serverLastSeq) {
+        try {
+            session.sendMessage(new TextMessage(messages.sinceAhead(serverLastSeq)));
+        } catch (IOException | RuntimeException e) {
+            log.debug("since_ahead frame not delivered on session {}: {}", session.getId(), e.toString());
+        }
+        close(session, new CloseStatus(SinceCheck.CLOSE_SINCE_AHEAD, SinceCheck.CLOSE_REASON_SINCE_AHEAD));
     }
 
     @Override
