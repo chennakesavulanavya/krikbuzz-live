@@ -4,8 +4,8 @@ Live cricket match centre with AI: persistent ball-by-ball feed, WebSocket broad
 sequence numbers and reconnect replay, predictions + leaderboard, moderated fan chat, AI commentary
 and a grounded "Ask the Match". Demo match id: `demo`.
 
-**Status:** Phase 1 (foundation) and the M1 backend (signup/login, JWT, server-side roles) are implemented.
-M2-M7 (ball feed, WebSocket, predictions, chat, AI, full UI) are not implemented yet; see [docs/ROADMAP.md](docs/ROADMAP.md) for what is done and what is next.
+**Status:** Phase 1 (foundation) plus the M1 and M2 backends (auth/roles; persisted ball feed, scoring, `GET /api/matches/:id/balls`, `GET /api/matches/:id/score`, admin `POST /api/matches/:id/balls`) are implemented.
+M3-M7 (WebSocket broadcast/replay, simulator, predictions, chat, AI, full UI) are not implemented yet; see [docs/ROADMAP.md](docs/ROADMAP.md) for what is done and what is next.
 
 ## Stack
 React + Vite + Tailwind CSS 4 + React Router + Axios | Java 21, Spring Boot 3.5, Spring Security + JWT,
@@ -39,6 +39,14 @@ Verify: `curl http://localhost:8080/api/health` -> `{"status":"ok","database":"u
 ```powershell
 cd backend;  mvn verify          # unit + integration tests (H2 in PostgreSQL mode)
 cd frontend; npm run build
+```
+
+### Testing on PostgreSQL
+Tests default to in-memory H2. To run the identical suite on the Docker PostgreSQL (fresh database each run):
+```powershell
+docker exec krikbuzz-live-postgres-1 psql -U krikbuzz -d postgres -c "DROP DATABASE IF EXISTS krikbuzz_test" -c "CREATE DATABASE krikbuzz_test"
+$env:TEST_DB_URL="jdbc:postgresql://localhost:5432/krikbuzz_test"; $env:TEST_DB_USER="krikbuzz"; $env:TEST_DB_PASSWORD="<DB_PASSWORD>"
+cd backend; mvn verify
 ```
 
 ## Configuration

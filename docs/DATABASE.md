@@ -15,3 +15,5 @@ Seed: match `demo` (Mumbai Mavericks vs Chennai Challengers, 20 overs, LIVE).
 
 Design notes: score totals are computed from `balls` rather than stored; the unique constraints on
 `(match_id, seq)` and `(match_id, user_id, over_no)` enforce ordering and one-prediction-per-over at the database level.
+
+V2 adds index ix_balls_match_innings_over (match_id, innings, over_no). alls.ball_in_over = legal balls bowled in the over after this delivery (0 for a wide/no-ball before any legal ball); over_no = legal balls before the delivery / 6.

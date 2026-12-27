@@ -35,5 +35,5 @@ React SPA (Vite) --REST /api--> Spring Boot --JPA--> PostgreSQL
 `config` (security, CORS, WS) | `health` | `auth` | `match` (scoring, balls, simulator) | `ws` |
 `prediction` | `chat` | `ai`. Schema is owned by Flyway migrations in `src/main/resources/db/migration`.
 
-Implemented so far: `health`, `auth` (signup/login/me, BCrypt, JWT filter, DB-backed roles, admin seeding), `config` (security, CORS, error handler) and the schema. Everything else above (items 1-4 and 6-9, WebSocket, scoring, predictions, chat, AI, simulator) is design only and not yet built.
+Implemented so far: `health`, `auth` (signup/login/me, BCrypt, JWT filter, DB-backed roles, admin seeding), `match` (ball persistence with row-locked gapless sequence numbers, scoring, ball feed and score REST endpoints - items 1, 2, 4), `config` (security, CORS, error handler) and the schema. Everything else above (item 3 WebSocket replay, 6-9 predictions, chat, AI, simulator) is design only and not yet built.
 

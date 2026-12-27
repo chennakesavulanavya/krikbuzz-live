@@ -6,7 +6,7 @@ Deadline: 27 Dec 2026, 11:59 PM IST. Order = mandatory evaluation items first; e
 |---|---|---|---|
 | P1 | Foundation | Monorepo, Vite/Tailwind app, Spring Boot app, Flyway schema, `/api/health`, Postgres via Docker | **Done** (verified) |
 | M1 | Auth + roles | `POST /api/auth/signup`, `/login`; BCrypt; JWT filter; first-class `ADMIN` role enforced server-side; seeded admin from env; tests for 401/403 | **Backend done, 8/8 tests pass** (auth UI in M7; admin-only endpoint tests arrive with `/simulate` in M3) |
-| M2 | Score + ball feed | Ball entity/repo; transactional seq allocation; scoring service (legal balls, extras, run rate, wickets); `GET /api/matches/:id/balls?since=`; match summary endpoint; unit tests for scoring | Not started |
+| M2 | Score + ball feed | Ball entity/repo; transactional seq allocation; scoring service (legal balls, extras, run rate, wickets); `GET /api/matches/:id/balls?since=`; match summary endpoint; unit tests for scoring | **Done: 34/34 tests on H2 and PostgreSQL 16** |
 | M3 | Realtime | Native WS `/ws?matchId&since`; broadcast after commit (<1 s); replay-then-live without gaps/dupes; `POST /api/matches/:id/simulate` (admin) + scheduled simulator >= 1 ball / 3 s forever; integration test for reconnect | Not started |
 | M4 | Predictions | `POST .../predictions`; lock once over starts; unique per over; idempotent scoring on over completion; `GET .../leaderboard`; live leaderboard push | Not started |
 | M5 | Chat | `POST .../chat`; per-user rate limit; Gemini moderation + local fallback; WS chat broadcast | Not started |

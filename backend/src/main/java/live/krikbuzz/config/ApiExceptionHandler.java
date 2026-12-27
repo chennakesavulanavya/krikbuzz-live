@@ -16,6 +16,16 @@ public class ApiExceptionHandler {
         return ResponseEntity.status(e.getStatusCode()).body(Map.of("error", String.valueOf(e.getReason())));
     }
 
+    @ExceptionHandler(live.krikbuzz.match.InvalidBallException.class)
+    ResponseEntity<Map<String, String>> invalidBall(live.krikbuzz.match.InvalidBallException e) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", e.getMessage()));
+    }
+
+    @ExceptionHandler(live.krikbuzz.match.InningsCompleteException.class)
+    ResponseEntity<Map<String, String>> inningsComplete(live.krikbuzz.match.InningsCompleteException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", e.getMessage()));
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     ResponseEntity<Map<String, String>> invalid(MethodArgumentNotValidException e) {
         String msg = e.getBindingResult().getFieldErrors().stream()
