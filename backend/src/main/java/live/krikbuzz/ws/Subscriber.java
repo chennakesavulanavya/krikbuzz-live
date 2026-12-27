@@ -1,5 +1,6 @@
 package live.krikbuzz.ws;
 
+import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -30,7 +31,16 @@ import org.slf4j.LoggerFactory;
 final class Subscriber {
     enum State { REPLAYING, LIVE, FAILED }
 
-    record Limits(int outboundCapacity, int bufferCapacity, int pageSize, long stallTimeoutMs) {}
+    /**
+     * @param terminalGraceMs how long the closer waits for the writer; 0 = legacy behaviour exactly (unconditional writer
+     *                        interrupt on failure, no terminal frame, no wait, immediate close)
+     */
+    record Limits(int outboundCapacity, int bufferCapacity, int pageSize, long stallTimeoutMs, long terminalGraceMs) {
+        /** Compatibility: the pre-C2 four-setting form means legacy behaviour (grace 0). */
+        Limits(int outboundCapacity, int bufferCapacity, int pageSize, long stallTimeoutMs) {
+            this(outboundCapacity, bufferCapacity, pageSize, stallTimeoutMs, 0L);
+        }
+    }
 
     private static final Logger log = LoggerFactory.getLogger(Subscriber.class);
     private static final int REPLAY_OK = 0, REPLAY_GAP = 1, REPLAY_FAILED = 2;
@@ -51,6 +61,9 @@ final class Subscriber {
     private volatile State state = State.REPLAYING;              // written only under lock
     private volatile FailureReason failure;
     private volatile Thread writer;
+    private final boolean terminalMode;                          // limits.terminalGraceMs > 0; false = legacy behaviour exactly
+    private boolean idle;                                        // writer is parked in take(); guarded by lock (terminal mode)
+    private volatile String terminal;                            // the single terminal error frame, written by the writer only
     private volatile Thread replayWaiter;                        // replay thread while parked waiting for queue space
     private final AtomicBoolean replayActive = new AtomicBoolean();
     private final AtomicLong duplicatesDropped = new AtomicLong();
@@ -65,6 +78,7 @@ final class Subscriber {
         this.codec = codec;
         this.sink = sink;
         this.limits = limits;
+        this.terminalMode = limits.terminalGraceMs() > 0;
         this.threads = threads;
         this.onFailure = onFailure;
         this.outbound = new ArrayBlockingQueue<>(limits.outboundCapacity());
@@ -78,6 +92,8 @@ final class Subscriber {
     long handoffWaits() { return handoffWaits.get(); }
     long sentSeq() { synchronized (lock) { return sentSeq; } }
     Object lockForTest() { return lock; }
+    /** Test seam (package-private): the writer thread, or null before start(). */
+    Thread writerThread() { return writer; }
 
     /** Starts the writer and the replay. The subscriber must already be registered with its channel. */
     void start() {
@@ -92,7 +108,25 @@ final class Subscriber {
         fail(FailureReason.CLIENT_CLOSED);
     }
 
+    /**
+     * Called off every lock on the closer thread. In terminal mode it first gives the writer up to terminalGraceMs to
+     * finish its in-flight send and write the terminal frame, so the close frame follows it; then it closes the session.
+     * The close is the only escalation and the writer is never interrupted here. Closing the session does NOT by itself
+     * free a writer parked inside a blocking send (Tomcat 10.1.50, StalledPeerGraceIntegrationTest): such a writer ends when
+     * Tomcat's send timeout (send-stall-timeout-ms) fires, so its lifetime is bounded by that setting, not by the grace.
+     * A writer that has not been started (NEW) is never joined.
+     */
     void closeSink(FailureReason reason) {
+        if (terminalMode) {
+            Thread w = writer;
+            if (w != null && w.isAlive()) {
+                try {
+                    w.join(Duration.ofMillis(limits.terminalGraceMs()));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();              // still close below
+                }
+            }
+        }
         sink.close(reason.closeCode, reason.closeText);
     }
 
@@ -279,6 +313,12 @@ final class Subscriber {
     // ---------------------------------------------------------------- writer and failure
 
     private void writeLoop() {
+        if (terminalMode) writeLoopWithTerminal();
+        else writeLoopLegacy();
+    }
+
+    /** Pre-C2 writer, kept verbatim for terminal-grace-ms = 0. */
+    private void writeLoopLegacy() {
         try {
             while (state != State.FAILED) {
                 String m = outbound.take();
@@ -296,16 +336,76 @@ final class Subscriber {
         }
     }
 
-    /** Idempotent. The callback (unregister + asynchronous close) runs outside the lock. */
+    /**
+     * Writer with the C2 terminal frame. Invariant: fail() interrupts this thread only while it is idle, i.e. parked in
+     * take(); both the idle flag and fail()'s decision are made under the lock, and the writer clears a pending
+     * interrupt right after leaving the idle section, so an interrupt can never be delivered during sink.write.
+     * The writer is the only thread that sends after start-up, including the single terminal frame.
+     */
+    private void writeLoopWithTerminal() {
+        boolean sendFailed = false;
+        while (true) {
+            synchronized (lock) {
+                if (state == State.FAILED) break;
+                idle = true;
+            }
+            String m = null;
+            try {
+                m = outbound.take();
+            } catch (InterruptedException e) {
+                // woken by fail() (state FAILED) or by a stray interrupt (state not FAILED): decided below
+            } finally {
+                synchronized (lock) { idle = false; }
+                Thread.interrupted();                                // an interrupt that raced past take(): never carry it into a write
+            }
+            if (m == null) {
+                if (state != State.FAILED) {                         // nobody failed us, yet we were interrupted: do not strand the subscriber
+                    log.warn("Writer for match {} was interrupted unexpectedly", matchId);
+                    fail(FailureReason.INTERNAL);
+                }
+                break;
+            }
+            if (state == State.FAILED) break;                        // queued balls after a failure are dropped; the client's own cursor recovers them
+            wakeReplay();                                            // a slot was freed: a waiting replay may retry
+            try {
+                sink.write(m);
+            } catch (Exception e) {
+                sendFailed = true;
+                if (state != State.FAILED) {
+                    log.debug("Send failed on match {}: {}", matchId, e.toString());
+                    fail(FailureReason.SEND_ERROR);
+                }
+                break;
+            }
+        }
+        String t = terminal;                                         // published by fail() before it set FAILED
+        if (t != null && !sendFailed) {
+            try {
+                sink.write(t);                                       // best effort, at most once, last frame of this connection
+            } catch (Exception e) {
+                log.debug("Terminal frame not delivered on match {}: {}", matchId, e.toString());   // no second failure, closing proceeds
+            }
+        }
+    }
+
+    /** Idempotent: the first failure wins. The callback (unregister + asynchronous close) runs outside the lock. */
     void fail(FailureReason reason) {
+        String frame = terminalMode && reason.errorCode != null ? codec.error(reason.errorCode) : null;   // pure encoding, before the lock
         synchronized (lock) {
             if (state == State.FAILED) return;
-            state = State.FAILED;
+            terminal = frame;                                        // before FAILED becomes visible
             failure = reason;
+            state = State.FAILED;
             buffer.clear();
+            if (terminalMode) {
+                Thread w = writer;
+                if (idle && w != null) w.interrupt();                // idle writer only: never during sink.write
+            }
         }
-        Thread w = writer;
-        if (w != null) w.interrupt();
+        if (!terminalMode) {
+            Thread w = writer;
+            if (w != null) w.interrupt();                            // legacy: unconditional, exactly as before
+        }
         wakeReplay();                                                // a replay parked for queue space leaves at once
         onFailure.accept(this, reason);
     }

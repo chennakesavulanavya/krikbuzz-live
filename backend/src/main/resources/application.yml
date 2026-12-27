@@ -36,3 +36,4 @@ krikbuzz:
     outbound-queue-capacity: 1000     # per-subscriber bounded queue; overflow closes only that subscriber (1013)
     handoff-buffer-capacity: 1000     # per-subscriber bounded buffer of live balls held during replay
     send-stall-timeout-ms: 5000       # blocking-send timeout and longest replay wait for a full queue
+    terminal-grace-ms: 1000           # longest wait for a failed client's writer before the session is closed; 0 = legacy (no terminal frame). Must be < send-stall-timeout-ms

@@ -98,7 +98,7 @@ final class MatchChannel {
                     s.offer(f);
                 } catch (RuntimeException e) {                 // one subscriber can never break the dispatch loop
                     log.warn("Match {}: offering seq {} failed for one subscriber: {}", matchId, v.seq(), e.toString());
-                    s.fail(FailureReason.SEND_ERROR);
+                    s.fail(FailureReason.INTERNAL);                 // a healthy socket, an internal fault: not a send error
                 }
             }
             cursor = v.seq();
