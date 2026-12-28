@@ -37,3 +37,11 @@ krikbuzz:
     handoff-buffer-capacity: 1000     # per-subscriber bounded buffer of live balls held during replay
     send-stall-timeout-ms: 5000       # blocking-send timeout and longest replay wait for a full queue
     terminal-grace-ms: 1000           # longest wait for a failed client's writer before the session is closed; 0 = legacy (no terminal frame). Must be < send-stall-timeout-ms
+  simulator:                          # demo match simulator (admin-controlled; never autostarts)
+    interval-ms: 2000                 # target time between deliveries (500..3000; keeps a ball at least every 3 s)
+    allowed-match-ids: demo           # the only match(es) that may be simulated
+    min-gap-ms: 250                   # minimum pause between the end of one tick and the start of the next
+    backoff-cap-ms: 30000             # failure backoff: interval*2^k, capped here
+    invalid-ball-stop-threshold: 5    # consecutive invalid deliveries that stop the job (generator fault)
+    unexpected-error-stop-threshold: 20 # consecutive unexpected failures that stop the job; database errors never stop it
+    race-warn-threshold: 5            # consecutive benign races (manual ball completed the innings) treated as failures
